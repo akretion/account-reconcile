@@ -69,6 +69,23 @@ class AccountBankStatementLine(models.Model):
                 vals["name"] = sale_order.name
         return vals
 
+    def _get_reconcile_line(self, line, kind, *args, **kwargs):
+        reconcile_auxiliary_id, res = super()._get_reconcile_line(
+            line, kind, *args, **kwargs
+        )
+        # A journal item already linked to a sale order must stay linked: the reconcile
+        # data is rebuilt from it when the statement line is unreconciled, and
+        # without the link the item created again on the next reconciliation is
+        # no longer a payment of the order.
+        if (
+            isinstance(line, models.Model)
+            and line._name == "account.move.line"
+            and line.sale_order_id
+        ):
+            for line_data in res:
+                line_data.setdefault("sale_order_id", line.sale_order_id.id)
+        return reconcile_auxiliary_id, res
+
     def _get_reconcile_line_for_sale_order(
         self, sale_order, kind, reconcile_auxiliary_id
     ):

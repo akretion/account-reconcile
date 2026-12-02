@@ -145,3 +145,28 @@ class TestSaleOrderPaymentReconcile(TestAccountReconcileSaleOrder):
         registers the payment and does not invoice the order in payment mode"""
         self._reconcile_sale_order(manual=True)
         self._assert_payment_registered_without_invoice()
+
+    def test_reconcile_again_after_unreconcile_keeps_the_payment(self):
+        """Unreconciling and reconciling the line again must keep the payment
+        registered on the sale order.
+
+        Unreconciling the statement line removes the payment journal item and
+        the reconcile data is rebuilt from what is left: if the sale order link
+        is not kept in that data, reconciling again creates a receivable item
+        which is no longer a payment of the order (the order goes back to
+        unpaid while the statement line looks reconciled).
+        """
+        line = self._reconcile_sale_order(manual=True)
+        self.assertTrue(self.sale_order.is_paid)
+        line.unreconcile_bank_line()
+        self.assertFalse(self.sale_order.is_paid)
+        line.reconcile_bank_line()
+        self.assertEqual(
+            self.sale_order.payment_line_count,
+            1,
+            "the payment journal item of the sale order was lost",
+        )
+        self.assertEqual(self.sale_order.paid_amount, self.sale_order.amount_total)
+        self.assertTrue(self.sale_order.is_paid)
+        # the order is still not invoiced, whatever the reconciliations
+        self.assertEqual(self.sale_order.invoice_status, "no")
