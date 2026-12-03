@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <record id="account_bank_statement_line_form" model="ir.ui.view">
+        <field name="name">account.bank.statement.line.form.currency.rate</field>
+        <field name="model">account.bank.statement.line</field>
+        <field
+            name="inherit_id"
+            ref="account_statement_base.account_bank_statement_line_form"
+        />
+        <field name="arch" type="xml">
+            <field name="amount_currency" position="after">
+                <field
+                    name="currency_rate"
+                    groups="base.group_multi_currency"
+                    invisible="not foreign_currency_id"
+                    readonly="is_reconciled"
+                />
+            </field>
+        </field>
+    </record>
+
+    <record id="account_bank_statement_line_tree" model="ir.ui.view">
+        <field name="name">account.bank.statement.line.tree.currency.rate</field>
+        <field name="model">account.bank.statement.line</field>
+        <field
+            name="inherit_id"
+            ref="account_statement_base.account_bank_statement_line_tree"
+        />
+        <field name="arch" type="xml">
+            <field name="amount_currency" position="after">
+                <field
+                    name="currency_rate"
+                    optional="hide"
+                    groups="base.group_multi_currency"
+                    readonly="is_reconciled"
+                />
+            </field>
+        </field>
+    </record>
+</odoo>
