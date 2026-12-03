@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <record id="account_bank_statement_line_form" model="ir.ui.view">
+        <field name="name">account.bank.statement.line.form.currency.rate</field>
+        <field name="model">account.bank.statement.line</field>
+        <field
+            name="inherit_id"
+            ref="account_statement_base.account_bank_statement_line_form"
+        />
+        <field name="arch" type="xml">
+            <field name="amount" position="after">
+                <field name="is_same_currency" invisible="1" />
+                <field
+                    name="currency_rate"
+                    groups="base.group_multi_currency"
+                    invisible="is_same_currency"
+                    readonly="is_reconciled"
+                />
+            </field>
+        </field>
+    </record>
+
+    <record id="account_bank_statement_line_tree" model="ir.ui.view">
+        <field name="name">account.bank.statement.line.tree.currency.rate</field>
+        <field name="model">account.bank.statement.line</field>
+        <field
+            name="inherit_id"
+            ref="account_statement_base.account_bank_statement_line_tree"
+        />
+        <field name="arch" type="xml">
+            <field name="amount" position="after">
+                <field
+                    name="currency_rate"
+                    optional="hide"
+                    groups="base.group_multi_currency"
+                    readonly="is_reconciled"
+                />
+            </field>
+        </field>
+    </record>
+
+    <record id="bank_statement_line_form_reconcile_view" model="ir.ui.view">
+        <field name="name">account.bank.statement.line.reconcile.currency.rate</field>
+        <field name="model">account.bank.statement.line</field>
+        <field
+            name="inherit_id"
+            ref="account_reconcile_oca.bank_statement_line_form_reconcile_view"
+        />
+        <field name="arch" type="xml">
+            <field name="manual_amount" position="after">
+                <field name="is_same_currency" invisible="1" />
+                <field
+                    name="currency_rate"
+                    groups="base.group_multi_currency"
+                    invisible="is_same_currency"
+                />
+            </field>
+        </field>
+    </record>
+</odoo>
