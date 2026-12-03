@@ -1,0 +1,45 @@
+# Translation of Odoo Server.
+# This file contains the translation of the following modules:
+# 	* account_reconcile_force_currency_rate
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Odoo Server 18.0\n"
+"Report-Msgid-Bugs-To: \n"
+"PO-Revision-Date: 2026-12-07 11:05+0000\n"
+"Last-Translator: Akretion\n"
+"Language-Team: French\n"
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+#. module: account_reconcile_force_currency_rate
+#: model:ir.model,name:account_reconcile_force_currency_rate.model_account_bank_statement_line
+msgid "Bank Statement Line"
+msgstr "Ligne de relevé bancaire"
+
+#. module: account_reconcile_force_currency_rate
+#: model:ir.model.fields,help:account_reconcile_force_currency_rate.field_account_bank_statement_line__currency_rate
+msgid ""
+"Currency rate from the company currency to the journal currency.\n"
+"Change it to force the rate of this transaction: the amounts in the company currency are then recomputed with this rate."
+msgstr ""
+"Taux de change de la devise de la société vers la devise du journal.\n"
+"Modifiez-le pour forcer le taux de cette transaction : les montants en devise de la société sont alors recalculés avec ce taux."
+
+#. module: account_reconcile_force_currency_rate
+#: model:ir.model.fields,field_description:account_reconcile_force_currency_rate.field_account_bank_statement_line__currency_rate
+msgid "Exchange Rate"
+msgstr "Taux de change"
+
+#. module: account_reconcile_force_currency_rate
+#: model:ir.model.fields,field_description:account_reconcile_force_currency_rate.field_account_bank_statement_line__is_same_currency
+msgid "Is Same Currency"
+msgstr "Même devise"
+
+#. module: account_reconcile_force_currency_rate
+#: model:ir.model.fields,help:account_reconcile_force_currency_rate.field_account_bank_statement_line__is_same_currency
+msgid "Technical field: the journal currency is the company currency."
+msgstr "Champ technique : la devise du journal est celle de la société."
