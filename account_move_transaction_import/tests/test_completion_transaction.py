@@ -98,3 +98,15 @@ class TestCompleteTransaction(TestAccountReconciliationCommon):
         self.move.button_auto_completion()
         self.move.action_post()
         self.assertEqual(self.invoice.payment_state, "paid")
+
+    def test_action_post_future_move_posts_now(self):
+        self.move.date = fields.Date.add(fields.Date.today(), days=10)
+        self.move.action_post()
+        self.assertEqual(self.move.state, "posted")
+        self.assertFalse(self.move.auto_post)
+
+    def test_soft_post_future_move_waits_for_auto_post(self):
+        self.move.date = fields.Date.add(fields.Date.today(), days=10)
+        self.move._post()
+        self.assertEqual(self.move.state, "draft")
+        self.assertTrue(self.move.auto_post)
