@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <record id="account_reconcile_rule_proposal_view_list" model="ir.ui.view">
+        <field name="name">account.reconcile.rule.proposal.tree</field>
+        <field name="model">account.reconcile.rule.proposal</field>
+        <field name="arch" type="xml">
+            <tree
+                decoration-success="state == 'applied'"
+                decoration-muted="state in ('rejected', 'superseded')"
+            >
+                <field name="rule_name" />
+                <field name="rule_type" />
+                <field name="company_id" groups="base.group_multi_company" />
+                <field name="confidence" />
+                <field name="state" />
+                <field name="reconcile_model_id" />
+                <field name="agent_name" optional="hide" />
+            </tree>
+        </field>
+    </record>
+
+    <record id="account_reconcile_rule_proposal_view_form" model="ir.ui.view">
+        <field name="name">account.reconcile.rule.proposal.form</field>
+        <field name="model">account.reconcile.rule.proposal</field>
+        <field name="arch" type="xml">
+            <form string="Reconciliation Rule Proposal">
+                <header>
+                    <button
+                        name="action_accept"
+                        type="object"
+                        string="Accept &amp; Create Rule"
+                        class="btn-primary"
+                        attrs="{'invisible': [('state', '!=', 'proposed')]}"
+                    />
+                    <button
+                        name="action_reject"
+                        type="object"
+                        string="Reject"
+                        attrs="{'invisible': [('state', '!=', 'proposed')]}"
+                    />
+                    <button
+                        name="action_open_reconcile_model"
+                        type="object"
+                        string="Open Rule"
+                        class="btn-secondary"
+                        attrs="{'invisible': [('state', '!=', 'applied')]}"
+                    />
+                    <field
+                        name="state"
+                        widget="statusbar"
+                        statusbar_visible="proposed,applied"
+                    />
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="rule_name" />
+                        </h1>
+                        <field name="name" class="text-muted" />
+                    </div>
+                    <group>
+                        <group>
+                            <field name="rule_type" readonly="1" />
+                            <field name="company_id" readonly="1" />
+                            <field name="reconcile_model_id" readonly="1" />
+                        </group>
+                        <group>
+                            <field name="confidence" />
+                            <field name="agent_name" />
+                            <field name="agent_model" />
+                            <field name="agent_run_ref" />
+                            <field name="source_proposal_ids" readonly="1" />
+                        </group>
+                    </group>
+                    <group string="Why this rule">
+                        <field name="explanation" nolabel="0" />
+                        <field name="evidence" />
+                        <field name="warnings" />
+                    </group>
+                    <group string="Proposed rule (read-only preview)">
+                        <field
+                            name="definition_preview"
+                            readonly="1"
+                            class="font-monospace"
+                            nolabel="1"
+                            colspan="2"
+                        />
+                    </group>
+                    <group>
+                        <field name="decision_user_id" />
+                        <field name="decision_date" />
+                    </group>
+                    <field
+                        name="decision_note"
+                        attrs="{'readonly': [('state', '!=', 'proposed')]}"
+                        placeholder="Feedback for the next rule proposals"
+                    />
+                </sheet>
+                <div class="oe_chatter">
+                    <field name="message_follower_ids" />
+                    <field name="message_ids" />
+                </div>
+            </form>
+        </field>
+    </record>
+
+    <record id="account_reconcile_rule_proposal_view_search" model="ir.ui.view">
+        <field name="name">account.reconcile.rule.proposal.search</field>
+        <field name="model">account.reconcile.rule.proposal</field>
+        <field name="arch" type="xml">
+            <search string="Reconciliation Rule Proposals">
+                <field name="rule_name" />
+                <field name="agent_name" />
+                <filter
+                    name="proposed"
+                    string="To review"
+                    domain="[('state', '=', 'proposed')]"
+                />
+                <filter
+                    name="applied"
+                    string="Applied"
+                    domain="[('state', '=', 'applied')]"
+                />
+                <filter
+                    name="rejected"
+                    string="Rejected"
+                    domain="[('state', '=', 'rejected')]"
+                />
+                <separator />
+                <filter
+                    name="writeoff"
+                    string="Write-off"
+                    domain="[('rule_type', '!=', 'invoice_matching')]"
+                />
+                <filter
+                    name="invoice_matching"
+                    string="Invoice matching"
+                    domain="[('rule_type', '=', 'invoice_matching')]"
+                />
+                <group>
+                    <filter
+                        name="group_state"
+                        string="State"
+                        context="{'group_by': 'state'}"
+                    />
+                    <filter
+                        name="group_type"
+                        string="Type"
+                        context="{'group_by': 'rule_type'}"
+                    />
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="account_reconcile_rule_proposal_action" model="ir.actions.act_window">
+        <field name="name">AI Reconciliation Rule Proposals</field>
+        <field name="res_model">account.reconcile.rule.proposal</field>
+        <field name="view_mode">tree,form</field>
+        <field name="context">{'search_default_proposed': 1}</field>
+        <field
+            name="search_view_id"
+            ref="account_reconcile_rule_proposal_view_search"
+        />
+    </record>
+
+    <menuitem
+        id="account_reconcile_rule_proposal_menu"
+        name="AI Reconciliation Rule Proposals"
+        parent="account.menu_finance_entries"
+        action="account_reconcile_rule_proposal_action"
+        sequence="146"
+    />
+</odoo>
