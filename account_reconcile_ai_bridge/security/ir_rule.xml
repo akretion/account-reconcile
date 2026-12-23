@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <record id="ir_rule_account_reconcile_ai_request_company" model="ir.rule">
+        <field name="name">AI reconciliation request multi-company</field>
+        <field name="model_id" ref="model_account_reconcile_ai_request" />
+        <field
+            name="domain_force"
+        >['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="ir_rule_account_reconcile_proposal_company" model="ir.rule">
+        <field name="name">Reconciliation proposal multi-company</field>
+        <field
+            name="model_id"
+            ref="account_reconcile_ai.model_account_reconcile_proposal"
+        />
+        <field
+            name="domain_force"
+        >['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="ir_rule_account_reconcile_rule_proposal_company" model="ir.rule">
+        <field name="name">Reconciliation rule proposal multi-company</field>
+        <field
+            name="model_id"
+            ref="account_reconcile_ai.model_account_reconcile_rule_proposal"
+        />
+        <field
+            name="domain_force"
+        >['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+    </record>
+</odoo>

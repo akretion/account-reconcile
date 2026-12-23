@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <record id="ai_tool_reconciliation_worklist" model="ai.tool">
+        <field name="name">get_reconciliation_worklist</field>
+        <field
+            name="description"
+        >Return the bank statement lines of a reconciliation request, their candidate accounting entries (move_line_id, account, partner, date, residual), and the available expense accounts. Call it first with the request_id given in the message.</field>
+        <field
+            name="model_id"
+            ref="account_reconcile_ai.model_account_reconcile_proposal"
+        />
+        <field name="function_name">_ai_reconciliation_worklist</field>
+        <field name="kind">generic</field>
+        <field name="readonly" eval="True" />
+    </record>
+    <record id="ai_tool_reconciliation_create_proposal" model="ai.tool">
+        <field name="name">create_reconciliation_proposal</field>
+        <field
+            name="description"
+        >Create a bank reconciliation proposal for one statement line. The payload is validated by Odoo (amounts, residual, direction, account, total) and stored as a proposal for a human to review; nothing is reconciled and no accounting entry is validated.</field>
+        <field
+            name="model_id"
+            ref="account_reconcile_ai.model_account_reconcile_proposal"
+        />
+        <field name="function_name">_ai_reconciliation_create_proposal</field>
+        <field name="kind">generic</field>
+        <field name="readonly" eval="False" />
+    </record>
+    <record id="ai_tool_reconciliation_create_rule_proposal" model="ai.tool">
+        <field name="name">create_reconciliation_rule_proposal</field>
+        <field
+            name="description"
+        >Create a reconciliation rule proposal (account.reconcile.rule.proposal) for a recurring pattern. The rule is validated against the account.reconcile.model schema and stays a proposal until a human accepts it.</field>
+        <field
+            name="model_id"
+            ref="account_reconcile_ai.model_account_reconcile_rule_proposal"
+        />
+        <field name="function_name">_ai_reconciliation_create_rule_proposal</field>
+        <field name="kind">generic</field>
+        <field name="readonly" eval="False" />
+    </record>
+</odoo>
