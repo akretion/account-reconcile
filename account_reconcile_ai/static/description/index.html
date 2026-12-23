@@ -407,6 +407,22 @@ rejects them. Each proposal is applied in its own savepoint: a proposal
 that became stale (bank statement line reconciled meanwhile) is marked
 stale, a proposal that fails validation is reported in the notification
 and left in <em>Proposed</em>, and the other proposals are still applied.</p>
+<p>Current scope of the proposals:</p>
+<ul class="simple">
+<li><em>Matches only</em>: a proposal allocates the statement line amount to one
+or several existing open entries (partial allocation is allowed when
+the sum equals the statement line amount). Expense adjustments are
+refused for now: they would have to go through the tax/analytic
+computation of the reconciliation models.</li>
+<li>Company currency only (statement lines in a foreign currency, or with
+a foreign currency amount, are refused).</li>
+<li>The statement line must not already carry reconciliation lines; early
+payment discounts and payment tolerances are not generated.</li>
+<li>A human accepts every proposal; the AI never reconciles by itself.</li>
+<li>Rule proposals never enable <tt class="docutils literal">auto_reconcile</tt>: a human can turn it on
+after review. Taxes and analytic distribution are not set by an AI
+rule proposal.</li>
+</ul>
 </div>
 <div class="section" id="bug-tracker">
 <h2><a class="toc-backref" href="#toc-entry-2">Bug Tracker</a></h2>

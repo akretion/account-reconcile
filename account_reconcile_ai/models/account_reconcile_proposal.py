@@ -1,6 +1,8 @@
 # Copyright 2026 Akretion
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
+from collections import defaultdict
+
 from odoo import Command, api, fields, models
 from odoo.exceptions import UserError, ValidationError
 from odoo.tools import float_compare
@@ -19,8 +21,9 @@ STATES = [
 class AccountReconcileProposal(models.Model):
     _name = "account.reconcile.proposal"
     _description = "Reconciliation Proposal"
-    _inherit = ["mail.thread"]
+    _inherit = ["mail.thread"]  # noqa: RUF012
     _order = "id desc"
+    _check_company_auto = True
 
     name = fields.Char(default="/", readonly=True, copy=False, required=True)
     company_id = fields.Many2one(
@@ -107,7 +110,7 @@ class AccountReconcileProposal(models.Model):
 
     # --- Ingest --------------------------------------------------------------
     @api.model
-    def create_from_payload(self, payload):  # noqa: C901
+    def create_from_payload(self, payload):
         """Create a proposal from a structured agent payload.
 
         Expected shape (amounts are positive, in company currency):
@@ -148,22 +151,20 @@ class AccountReconcileProposal(models.Model):
                     id=statement_line_id,
                 )
             )
-        if (
-            statement_line.is_reconciled
-            and payload.get("context_hash")
-            and self.search_count(
-                [
-                    ("statement_line_id", "=", statement_line.id),
-                    ("context_hash", "=", payload["context_hash"]),
-                ]
-            )
+        if payload.get("context_hash") and self.search_count(
+            [
+                ("statement_line_id", "=", statement_line.id),
+                ("context_hash", "=", payload["context_hash"]),
+            ]
         ):
-            # Idempotency: the same agent run is replayed on the same line.
+            # Idempotency: the same agent run is replayed on the same line,
+            # whatever the current state of the line or of the proposal.
             return self.search(
                 [
                     ("statement_line_id", "=", statement_line.id),
                     ("context_hash", "=", payload["context_hash"]),
                 ],
+                order="id",
                 limit=1,
             )
         lines = payload.get("lines") or []
@@ -207,25 +208,14 @@ class AccountReconcileProposal(models.Model):
                         )
                     )
             else:
-                account = self.env["account.account"]
-                if item.get("account_id"):
-                    account = self.env["account.account"].browse(
-                        int(item["account_id"])
+                raise ValidationError(
+                    self.env._(
+                        "Adjustment proposals on an expense account are not "
+                        "supported yet: they would bypass the tax computation of "
+                        "the reconciliation models. Propose a match on an existing "
+                        "entry, or leave the line without a proposal."
                     )
-                if not account.exists():
-                    raise ValidationError(
-                        self.env._(
-                            "Each line needs an existing account_id "
-                            "(or a move_line_id)."
-                        )
-                    )
-                partner = self.env["res.partner"]
-                if item.get("partner_id"):
-                    partner = self.env["res.partner"].browse(int(item["partner_id"]))
-                    if not partner.exists():
-                        raise ValidationError(
-                            self.env._("Unknown partner_id %(id)s.", id=partner.id)
-                        )
+                )
             specs.append(
                 {
                     "counterpart_line_id": counterpart,
@@ -317,10 +307,26 @@ class AccountReconcileProposal(models.Model):
             errors.append(
                 env._("Statement lines in a foreign currency are not supported yet.")
             )
+        if statement_line.foreign_currency_id:
+            errors.append(
+                env._(
+                    "Statement lines with a foreign currency amount are not "
+                    "supported yet."
+                )
+            )
+        _liquidity, _suspense, other_lines = statement_line._seek_for_lines()
+        if other_lines:
+            errors.append(
+                env._(
+                    "The statement line already has reconciliation lines; clear "
+                    "the widget before accepting a proposal."
+                )
+            )
         if not specs:
             errors.append(env._("At least one proposal line is required."))
             return errors
         total = 0.0
+        requested_by_counterpart = defaultdict(float)
         for index, spec in enumerate(specs, 1):
             amount = spec["amount"]
             counterpart = spec["counterpart_line_id"]
@@ -331,107 +337,105 @@ class AccountReconcileProposal(models.Model):
                 )
                 continue
             total += amount
-            if counterpart:
-                if counterpart.move_id == statement_line.move_id:
-                    errors.append(
-                        env._(
-                            "Line %s: the entry belongs to the statement line itself.",
-                            index,
-                        )
+            if not counterpart:
+                errors.append(
+                    env._(
+                        "Line %s: adjustment lines (account without an entry) are "
+                        "not supported yet.",
+                        index,
                     )
-                if counterpart.statement_line_id:
-                    errors.append(
-                        env._(
-                            "Line %s: the entry belongs to a bank statement "
-                            "line; matching two statement lines is not "
-                            "supported yet.",
-                            index,
-                        )
+                )
+                continue
+            requested_by_counterpart[counterpart] += amount
+            if counterpart.move_id == statement_line.move_id:
+                errors.append(
+                    env._(
+                        "Line %s: the entry belongs to the statement line itself.",
+                        index,
                     )
-                if counterpart.company_id != company:
-                    errors.append(
-                        env._("Line %s: the entry belongs to another company.", index)
+                )
+            if counterpart.statement_line_id:
+                errors.append(
+                    env._(
+                        "Line %s: the entry belongs to a bank statement "
+                        "line; matching two statement lines is not "
+                        "supported yet.",
+                        index,
                     )
-                if counterpart.move_id.state != "posted":
-                    errors.append(env._("Line %s: the entry is not posted.", index))
-                if counterpart.reconciled:
-                    errors.append(
-                        env._("Line %s: the entry is already reconciled.", index)
+                )
+            if counterpart.company_id != company:
+                errors.append(
+                    env._("Line %s: the entry belongs to another company.", index)
+                )
+            if counterpart.move_id.state != "posted":
+                errors.append(env._("Line %s: the entry is not posted.", index))
+            if counterpart.reconciled:
+                errors.append(env._("Line %s: the entry is already reconciled.", index))
+            if counterpart.account_id != account:
+                errors.append(env._("Line %s: account mismatch with the entry.", index))
+            if not account.reconcile:
+                errors.append(env._("Line %s: the account is not reconcilable.", index))
+            if counterpart.currency_id != currency:
+                errors.append(
+                    env._(
+                        "Line %s: entries in a foreign currency are not supported yet.",
+                        index,
                     )
-                if counterpart.account_id != account:
-                    errors.append(
-                        env._("Line %s: account mismatch with the entry.", index)
+                )
+            residual = counterpart.amount_residual
+            if residual * statement_line.amount <= 0:
+                errors.append(
+                    env._(
+                        "Line %(index)s: the direction of the entry "
+                        "(%(residual)s) is incompatible with the statement "
+                        "line.",
+                        index=index,
+                        residual=residual,
                     )
-                if not account.reconcile:
-                    errors.append(
-                        env._("Line %s: the account is not reconcilable.", index)
+                )
+            if (
+                float_compare(
+                    amount,
+                    abs(residual),
+                    precision_rounding=currency.rounding,
+                )
+                > 0
+            ):
+                errors.append(
+                    env._(
+                        "Line %(index)s: amount %(amount)s exceeds the "
+                        "residual %(residual)s of the entry.",
+                        index=index,
+                        amount=amount,
+                        residual=abs(residual),
                     )
-                if counterpart.currency_id != currency:
-                    errors.append(
-                        env._(
-                            "Line %s: entries in a foreign currency are not "
-                            "supported yet.",
-                            index,
-                        )
+                )
+            if (
+                counterpart.partner_id
+                and spec["partner_id"]
+                and spec["partner_id"] != counterpart.partner_id
+            ):
+                errors.append(env._("Line %s: partner mismatch with the entry.", index))
+        for counterpart, requested in requested_by_counterpart.items():
+            if not counterpart.exists():
+                continue
+            if (
+                float_compare(
+                    requested,
+                    abs(counterpart.amount_residual),
+                    precision_rounding=currency.rounding,
+                )
+                > 0
+            ):
+                errors.append(
+                    env._(
+                        "The lines request %(requested)s on entry %(entry)s whose "
+                        "residual is only %(residual)s.",
+                        requested=requested,
+                        entry=counterpart.display_name,
+                        residual=abs(counterpart.amount_residual),
                     )
-                residual = counterpart.amount_residual
-                if residual * statement_line.amount <= 0:
-                    errors.append(
-                        env._(
-                            "Line %(index)s: the direction of the entry "
-                            "(%(residual)s) is incompatible with the statement "
-                            "line.",
-                            index=index,
-                            residual=residual,
-                        )
-                    )
-                if (
-                    float_compare(
-                        amount,
-                        abs(residual),
-                        precision_rounding=currency.rounding,
-                    )
-                    > 0
-                ):
-                    errors.append(
-                        env._(
-                            "Line %(index)s: amount %(amount)s exceeds the "
-                            "residual %(residual)s of the entry.",
-                            index=index,
-                            amount=amount,
-                            residual=abs(residual),
-                        )
-                    )
-                if (
-                    counterpart.partner_id
-                    and spec["partner_id"]
-                    and spec["partner_id"] != counterpart.partner_id
-                ):
-                    errors.append(
-                        env._("Line %s: partner mismatch with the entry.", index)
-                    )
-            else:
-                if not account:
-                    errors.append(
-                        env._(
-                            "Line %s: an account is required for an adjustment.",
-                            index,
-                        )
-                    )
-                    continue
-                if account.deprecated:
-                    errors.append(env._("Line %s: the account is deprecated.", index))
-                if account.company_ids and company not in account.company_ids:
-                    errors.append(
-                        env._("Line %s: the account belongs to another company.", index)
-                    )
-                if account == statement_line.journal_id.suspense_account_id:
-                    errors.append(
-                        env._(
-                            "Line %s: the suspense account cannot be proposed.",
-                            index,
-                        )
-                    )
+                )
         if (
             float_compare(
                 total, abs(statement_line.amount), precision_rounding=currency.rounding
@@ -497,8 +501,42 @@ class AccountReconcileProposal(models.Model):
                 applied |= proposal
         return self._notify_bulk_result(applied, stale, failed)
 
+    def _lock_for_acceptance(self):
+        """Lock the proposal and the entries it touches, then refresh them.
+
+        Two acceptances (or an acceptance and a reconciliation done by hand)
+        can otherwise both validate the same residual in their own snapshot.
+        """
+        self.ensure_one()
+        statement_line = self.statement_line_id
+        counterpart_lines = self.line_ids.counterpart_line_id
+        for recordset in (
+            self,
+            statement_line,
+            statement_line.move_id,
+            counterpart_lines,
+        ):
+            recordset.flush_recordset()
+        self.env.cr.execute(
+            "SELECT id FROM account_reconcile_proposal WHERE id = %s FOR UPDATE",
+            [self.id],
+        )
+        lock_ids = tuple(
+            sorted(set((counterpart_lines | statement_line.move_id.line_ids).ids))
+        )
+        if lock_ids:
+            self.env.cr.execute(
+                "SELECT id FROM account_move_line WHERE id IN %s "
+                "ORDER BY id FOR UPDATE",
+                [lock_ids],
+            )
+        self.invalidate_recordset()
+        statement_line.invalidate_recordset()
+        counterpart_lines.invalidate_recordset()
+
     def _accept_one(self):
         self.ensure_one()
+        self._lock_for_acceptance()
         if self.state != "proposed":
             raise UserError(
                 self.env._(
@@ -601,12 +639,12 @@ class AccountReconcileProposal(models.Model):
 
         The OCA module owns the widget data format and the actual accounting
         write (``reconcile_bank_line``); this module only translates a proposal
-        into that format, so the result is exactly what a user would get by
-        reconciling manually in the widget.
+        into that format using the OCA line builders, so the result is what a
+        user would get by reconciling manually in the widget (counterpart
+        analytic distribution, partial amounts and original amounts included).
         """
         self.ensure_one()
         statement_line = self.statement_line_id
-        company_currency = statement_line.company_id.currency_id
         data = []
         auxiliary_id = 1
         liquidity_lines, _suspense_lines, _other_lines = (
@@ -622,44 +660,32 @@ class AccountReconcileProposal(models.Model):
             data += entries
         sign = -1.0 if statement_line.amount > 0 else 1.0
         for proposal_line in self.line_ids.sorted("sequence"):
+            if not proposal_line.counterpart_line_id:
+                # Adjustments are refused by the validation; nothing to build.
+                continue
             balance = sign * proposal_line.amount
-            is_counterpart = bool(proposal_line.counterpart_line_id)
-            partner = proposal_line.partner_id
-            entry = {
-                "reference": (
-                    f"account.move.line;{proposal_line.counterpart_line_id.id}"
-                    if is_counterpart
-                    else f"reconcile_auxiliary;{auxiliary_id}"
-                ),
-                "id": proposal_line.counterpart_line_id.id if is_counterpart else False,
-                "account_id": (
-                    proposal_line.account_id.id,
-                    proposal_line.account_id.display_name,
-                ),
-                "partner_id": partner and (partner.id, partner.display_name) or False,
-                "date": fields.Date.to_string(statement_line.date),
-                "name": proposal_line.label
-                or statement_line.payment_ref
-                or statement_line.name,
-                "debit": balance if balance > 0 else 0.0,
-                "credit": -balance if balance < 0 else 0.0,
-                "amount": balance,
-                "net_amount": balance,
-                "currency_id": company_currency.id,
-                "line_currency_id": company_currency.id,
-                "currency_amount": balance,
-                "kind": "other",
-            }
-            if is_counterpart:
-                entry["counterpart_line_ids"] = [proposal_line.counterpart_line_id.id]
-            else:
-                auxiliary_id += 1
-            data.append(entry)
+            # max_amount is signed like the statement liquidity amount in the
+            # widget, so that OCA caps partial counterparts in both directions.
+            auxiliary_id, entries = statement_line._get_reconcile_line(
+                proposal_line.counterpart_line_id,
+                "other",
+                is_counterpart=True,
+                max_amount=-balance,
+                reconcile_auxiliary_id=auxiliary_id,
+                move=True,
+            )
+            data += entries
         return data, auxiliary_id
 
     def _apply_proposal(self):
         self.ensure_one()
         statement_line = self.statement_line_id
+        company_currency = statement_line.company_id.currency_id
+        residual_before = {
+            line.counterpart_line_id: abs(line.counterpart_line_id.amount_residual)
+            for line in self.line_ids
+            if line.counterpart_line_id
+        }
         data, auxiliary_id = self._prepare_reconcile_data()
         result = statement_line._recompute_suspense_line(
             data, auxiliary_id, statement_line.manual_reference
@@ -681,6 +707,35 @@ class AccountReconcileProposal(models.Model):
                     statement_line.display_name,
                 )
             )
+        # Verify the allocations, not only the statement line flag: a partial
+        # or duplicate allocation could otherwise leave a counterpart open.
+        for proposal_line in self.line_ids:
+            counterpart = proposal_line.counterpart_line_id
+            if not counterpart:
+                continue
+            counterpart.invalidate_recordset()
+            if not (counterpart.matched_credit_ids or counterpart.matched_debit_ids):
+                raise UserError(
+                    self.env._(
+                        "Entry %s was not reconciled by the proposed lines.",
+                        counterpart.display_name,
+                    )
+                )
+            if (
+                float_compare(
+                    proposal_line.amount,
+                    residual_before[counterpart],
+                    precision_rounding=company_currency.rounding,
+                )
+                == 0
+                and not counterpart.reconciled
+            ):
+                raise UserError(
+                    self.env._(
+                        "Entry %s should be fully reconciled but is still open.",
+                        counterpart.display_name,
+                    )
+                )
 
 
 class AccountReconcileProposalLine(models.Model):

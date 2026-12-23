@@ -40,6 +40,8 @@ ALLOWED_MODEL_KEYS = {
     "match_partner_category_ids",
     "past_months_limit",
     "unique_matching",
+    "decimal_separator",
+    "sequence",
     "line_ids",
     "partner_mapping_line_ids",
 }
@@ -50,6 +52,7 @@ ALLOWED_LINE_KEYS = {
     "label",
     "tax_ids",
     "sequence",
+    "force_tax_included",
     "analytic_distribution",
 }
 ALLOWED_PARTNER_MAPPING_KEYS = {"partner_id", "payment_ref_regex", "narration_regex"}
@@ -58,7 +61,8 @@ ALLOWED_PARTNER_MAPPING_KEYS = {"partner_id", "payment_ref_regex", "narration_re
 class AccountReconcileRuleProposal(models.Model):
     _name = "account.reconcile.rule.proposal"
     _description = "Reconciliation Rule Proposal"
-    _inherit = ["mail.thread"]
+    _check_company_auto = True
+    _inherit = ["mail.thread"]  # noqa: RUF012
     _order = "id desc"
 
     name = fields.Char(default="/", readonly=True, copy=False, required=True)
@@ -339,6 +343,13 @@ class AccountReconcileRuleProposal(models.Model):
             )
         if not rule.get("name") or not isinstance(rule.get("name"), str):
             errors.append(env._("The rule name is required."))
+        if rule.get("auto_reconcile"):
+            errors.append(
+                env._(
+                    "An AI rule proposal cannot enable auto_reconcile; a human "
+                    "must enable it once the rule has been reviewed."
+                )
+            )
         rule_type = rule.get("rule_type")
         if rule_type not in RULE_TYPES:
             errors.append(
@@ -418,6 +429,17 @@ class AccountReconcileRuleProposal(models.Model):
             )
             if len(partners) != len(rule["match_partner_ids"]) or not partners.exists():
                 errors.append(env._("Unknown partner in match_partner_ids."))
+        if rule.get("match_partner_category_ids"):
+            categories = env["res.partner.category"].browse(
+                [i for i in rule["match_partner_category_ids"] if isinstance(i, int)]
+            )
+            if (
+                len(categories) != len(rule["match_partner_category_ids"])
+                or not categories.exists()
+            ):
+                errors.append(
+                    env._("Unknown partner category in match_partner_category_ids.")
+                )
         lines = rule.get("line_ids") or []
         if not isinstance(lines, list):
             errors.append(env._("line_ids must be a list."))
@@ -547,13 +569,16 @@ class AccountReconcileRuleProposal(models.Model):
 
     @api.model
     def _get_duplicate_error(self, rule, company):
-        model = self.env["account.reconcile.model"].search(
-            [
-                ("name", "=", rule["name"]),
-                ("company_id", "=", company.id),
-                ("active", "=", True),
-            ],
-            limit=1,
+        model = (
+            self.env["account.reconcile.model"]
+            .with_context(active_test=False)
+            .search(
+                [
+                    ("name", "=", rule["name"]),
+                    ("company_id", "=", company.id),
+                ],
+                limit=1,
+            )
         )
         if model:
             return self.env._(
@@ -602,6 +627,7 @@ class AccountReconcileRuleProposal(models.Model):
                     "amount_string": str(line.get("amount_string") or "100"),
                     "label": line.get("label"),
                     "tax_ids": [Command.set(line.get("tax_ids") or [])],
+                    "force_tax_included": line.get("force_tax_included") or False,
                     "analytic_distribution": line.get("analytic_distribution"),
                 }
             )

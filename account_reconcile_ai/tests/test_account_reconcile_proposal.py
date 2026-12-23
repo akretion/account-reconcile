@@ -83,29 +83,24 @@ class TestAccountReconcileProposal(AccountTestInvoicingCommon):
         self.assertTrue(statement_line.is_reconciled)
         self.assertEqual(receivable.amount_residual, 250.0)
 
-    def test_writeoff_bank_fees(self):
+    def test_adjustments_are_refused(self):
         statement_line = self._create_statement_line(-32.58, ref="Bank Fees")
-        proposal = self.proposal_model.create_from_payload(
-            {
-                "statement_line_id": statement_line.id,
-                "confidence": 0.6,
-                "explanation": "Bank fee, no open item.",
-                "lines": [
-                    {
-                        "account_id": self.expense_account.id,
-                        "amount": 32.58,
-                        "label": "Bank fees",
-                    }
-                ],
-            }
-        )
-        self.assertEqual(proposal.proposal_type, "adjustment")
-        proposal.action_accept()
-        self.assertTrue(statement_line.is_reconciled)
-        expense_lines = statement_line.move_id.line_ids.filtered(
-            lambda line: line.account_id == self.expense_account
-        )
-        self.assertAlmostEqual(sum(expense_lines.mapped("balance")), 32.58)
+        with self.assertRaises(ValidationError) as error:
+            self.proposal_model.create_from_payload(
+                {
+                    "statement_line_id": statement_line.id,
+                    "confidence": 0.6,
+                    "explanation": "Bank fee, no open item.",
+                    "lines": [
+                        {
+                            "account_id": self.expense_account.id,
+                            "amount": 32.58,
+                            "label": "Bank fees",
+                        }
+                    ],
+                }
+            )
+        self.assertIn("Adjustment proposals", str(error.exception))
 
     def test_reject(self):
         _invoice, receivable = self._create_invoice(1250.0)
@@ -202,6 +197,83 @@ class TestAccountReconcileProposal(AccountTestInvoicingCommon):
         proposal.action_accept()
         self.assertEqual(proposal.state, "stale")
         self.assertEqual(statement_line.proposal_count, 1)
+
+    def test_duplicate_counterpart_over_consumption_refused(self):
+        _invoice, receivable = self._create_invoice(600.0)
+        statement_line = self._create_statement_line(1000.0)
+        with self.assertRaises(ValidationError) as error:
+            self.proposal_model.create_from_payload(
+                {
+                    "statement_line_id": statement_line.id,
+                    "lines": [
+                        {"move_line_id": receivable.id, "amount": 500.0},
+                        {"move_line_id": receivable.id, "amount": 500.0},
+                    ],
+                }
+            )
+        message = str(error.exception)
+        self.assertIn("residual is only", message)
+
+    def test_foreign_currency_statement_line_refused(self):
+        eur = self.env.ref("base.EUR")
+        # Avoid the multi-currency group toggle of a normal write in tests.
+        self.env.cr.execute("UPDATE res_currency SET active = true WHERE name = 'EUR'")
+        eur.invalidate_recordset(["active"])
+        statement_line = self.env["account.bank.statement.line"].create(
+            {
+                "journal_id": self.bank_journal.id,
+                "date": "2026-12-23",
+                "payment_ref": "EUR payment",
+                "amount": 100.0,
+                "foreign_currency_id": eur.id,
+                "amount_currency": 110.0,
+            }
+        )
+        _invoice, receivable = self._create_invoice(100.0)
+        with self.assertRaises(ValidationError) as error:
+            self.proposal_model.create_from_payload(
+                {
+                    "statement_line_id": statement_line.id,
+                    "lines": [{"move_line_id": receivable.id, "amount": 100.0}],
+                }
+            )
+        self.assertIn("foreign currency", str(error.exception).lower())
+
+    def test_replay_while_open_is_idempotent(self):
+        _invoice, receivable = self._create_invoice(1250.0)
+        statement_line = self._create_statement_line(1250.0)
+        payload = {
+            "statement_line_id": statement_line.id,
+            "context_hash": "hash-open",
+            "lines": [{"move_line_id": receivable.id, "amount": 1250.0}],
+        }
+        first = self.proposal_model.create_from_payload(payload)
+        again = self.proposal_model.create_from_payload(payload)
+        self.assertEqual(first, again)
+        self.assertEqual(first.state, "proposed")
+        self.assertEqual(
+            self.proposal_model.search_count(
+                [("statement_line_id", "=", statement_line.id)]
+            ),
+            1,
+        )
+
+    def test_keep_mode_accept(self):
+        _invoice, receivable = self._create_invoice(1250.0)
+        statement_line = self._create_statement_line(1250.0, partner=self.partner_a)
+        self.bank_journal.reconcile_mode = "keep"
+        self.bank_journal.suspense_account_id.reconcile = True
+        proposal = self.proposal_model.create_from_payload(
+            {
+                "statement_line_id": statement_line.id,
+                "lines": [{"move_line_id": receivable.id, "amount": 1250.0}],
+            }
+        )
+        proposal.action_accept()
+        self.assertEqual(proposal.state, "applied")
+        self.assertTrue(statement_line.is_reconciled)
+        self.assertTrue(receivable.reconciled)
+        self.assertEqual(receivable.amount_residual, 0.0)
 
     def test_cannot_match_statement_line_entries(self):
         statement_line = self._create_statement_line(1250.0)
