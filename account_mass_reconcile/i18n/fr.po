@@ -105,8 +105,20 @@ msgid "Action Needed"
 msgstr "Action nécessaire"
 
 #. module: account_mass_reconcile
+#. odoo-python
+#: code:addons/account_mass_reconcile/models/mass_reconcile.py:0
+msgid "Advanced. Partner and Name."
+msgstr "Avancé. Partenaire et libellé."
+
+#. module: account_mass_reconcile
 #: model_terms:ir.ui.view,arch_db:account_mass_reconcile.account_mass_reconcile_form
 msgid "Advanced. Partner and Ref"
+msgstr "Avancé. Partenaire et Réf."
+
+#. module: account_mass_reconcile
+#. odoo-python
+#: code:addons/account_mass_reconcile/models/mass_reconcile.py:0
+msgid "Advanced. Partner and Ref."
 msgstr "Avancé. Partenaire et Réf."
 
 #. module: account_mass_reconcile
@@ -494,6 +506,12 @@ msgid "Method"
 msgstr "Méthode"
 
 #. module: account_mass_reconcile
+#. odoo-python
+#: code:addons/account_mass_reconcile/models/mass_reconcile.py:0
+msgid "Most recent move line"
+msgstr "Écriture la plus récente"
+
+#. module: account_mass_reconcile
 #: model:ir.model.fields,field_description:account_mass_reconcile.field_account_mass_reconcile__name
 msgid "Name"
 msgstr "Nom"
@@ -517,6 +535,12 @@ msgstr ""
 #: model:ir.model.fields,help:account_mass_reconcile.field_account_mass_reconcile__message_has_error_counter
 msgid "Number of messages with delivery error"
 msgstr "Nombre de messages avec une erreur d'envoi"
+
+#. module: account_mass_reconcile
+#. odoo-python
+#: code:addons/account_mass_reconcile/models/mass_reconcile.py:0
+msgid "Oldest move line"
+msgstr "Écriture la plus ancienne"
 
 #. module: account_mass_reconcile
 #: model:ir.model,name:account_mass_reconcile.model_mass_reconcile_options
@@ -584,16 +608,22 @@ msgid "Sequence"
 msgstr "Séquence"
 
 #. module: account_mass_reconcile
+#. odoo-python
+#: code:addons/account_mass_reconcile/models/mass_reconcile.py:0
 #: model_terms:ir.ui.view,arch_db:account_mass_reconcile.account_mass_reconcile_form
 msgid "Simple. Amount and Name"
 msgstr "Simple. Montant et description"
 
 #. module: account_mass_reconcile
+#. odoo-python
+#: code:addons/account_mass_reconcile/models/mass_reconcile.py:0
 #: model_terms:ir.ui.view,arch_db:account_mass_reconcile.account_mass_reconcile_form
 msgid "Simple. Amount and Partner"
 msgstr "Simple. Montant et partenaire"
 
 #. module: account_mass_reconcile
+#. odoo-python
+#: code:addons/account_mass_reconcile/models/mass_reconcile.py:0
 #: model_terms:ir.ui.view,arch_db:account_mass_reconcile.account_mass_reconcile_form
 msgid "Simple. Amount and Reference"
 msgstr "Simple. Montant et référence"
@@ -636,6 +666,12 @@ msgstr "Il n'y a pas d'historique d'écritures lettrées sur la tâche: %s."
 #, python-format
 msgid "There was an error during reconciliation : %s"
 msgstr "Il y a eu une erreur pendant la réconciliation : %s"
+
+#. module: account_mass_reconcile
+#. odoo-python
+#: code:addons/account_mass_reconcile/models/mass_reconcile.py:0
+msgid "Today"
+msgstr "Aujourd'hui"
 
 #. module: account_mass_reconcile
 #: model_terms:ir.ui.view,arch_db:account_mass_reconcile.view_mass_reconcile_history_search
@@ -721,9 +757,6 @@ msgstr "Écart autorisé"
 
 #~ msgid "Date"
 #~ msgstr "Date"
-
-#~ msgid "Today"
-#~ msgstr "Aujourd'hui"
 
 #~ msgid "Options"
 #~ msgstr "Options"
