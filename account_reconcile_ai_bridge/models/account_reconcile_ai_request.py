@@ -1,10 +1,13 @@
 # Copyright 2026 Akretion
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
+import logging
 import re
 
-from odoo import Command, api, fields, models
+from odoo import SUPERUSER_ID, Command, api, fields, models
 from odoo.exceptions import UserError
+
+_logger = logging.getLogger(__name__)
 
 CHANNEL_NAME = "AI - Reconciliation proposals"
 TOKEN_RE = re.compile(
@@ -80,6 +83,7 @@ class AccountReconcileAiRequest(models.Model):
         store=True,
     )
     proposal_count = fields.Integer(compute="_compute_proposal_count")
+    rule_proposal_count = fields.Integer(compute="_compute_proposal_count")
     error_message = fields.Text(related="queue_id.error_message")
 
     @api.depends("statement_line_ids")
@@ -95,6 +99,10 @@ class AccountReconcileAiRequest(models.Model):
     @api.depends("prompt_message_id", "queue_id", "queue_id.state")
     def _compute_state(self):
         for request in self:
+            if request.state in ("done", "error") and not request.queue_id:
+                # The bridge cleans up old queue rows: a finished request must
+                # not reopen as 'sent' (cron would treat its lines as covered).
+                continue
             if not request.prompt_message_id:
                 request.state = "draft"
             elif not request.queue_id or request.queue_id.state == "pending":
@@ -108,13 +116,14 @@ class AccountReconcileAiRequest(models.Model):
 
     def _compute_proposal_count(self):
         Proposal = self.env["account.reconcile.proposal"]
+        RuleProposal = self.env["account.reconcile.rule.proposal"]
         for request in self:
-            request.proposal_count = Proposal.search_count(
-                [
-                    ("company_id", "=", request.company_id.id),
-                    ("agent_run_ref", "=", request.name),
-                ]
-            )
+            domain = [
+                ("company_id", "=", request.company_id.id),
+                ("agent_run_ref", "=", request.name),
+            ]
+            request.proposal_count = Proposal.search_count(domain)
+            request.rule_proposal_count = RuleProposal.search_count(domain)
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -127,23 +136,25 @@ class AccountReconcileAiRequest(models.Model):
 
     # --- Trigger -------------------------------------------------------------
     @api.model
-    def _find_agent(self, company):
-        agent = (
-            self.env["ai.bridge.agent"]
-            .sudo()
-            .search([("active", "=", True), ("company_id", "=", company.id)], limit=1)
-        )
-        if not agent:
-            agent = (
-                self.env["ai.bridge.agent"]
-                .sudo()
-                .search([("active", "=", True)], limit=1)
-            )
-        if not agent:
+    def _resolve_agent(self, journals, agent=None):
+        if agent:
+            return agent
+        agents = journals.mapped("ai_reconcile_agent_id")
+        if not agents:
             raise UserError(
-                self.env._("No active AI agent is configured to receive requests.")
+                self.env._(
+                    "Set an AI reconciliation agent on the bank journal first "
+                    "(Journal > AI reconciliation agent)."
+                )
             )
-        return agent
+        if len(agents) > 1:
+            raise UserError(
+                self.env._(
+                    "The selected statement lines belong to journals configured "
+                    "with different AI agents; split the request."
+                )
+            )
+        return agents
 
     @api.model
     def create_from_lines(self, lines, agent=None):
@@ -159,10 +170,26 @@ class AccountReconcileAiRequest(models.Model):
                 self.env._("A request cannot mix statement lines of several companies.")
             )
         company = companies
+        open_requests = self.search(
+            [
+                ("company_id", "=", company.id),
+                ("state", "in", ("sent", "processing")),
+            ]
+        )
+        covered = open_requests.statement_line_ids
+        lines = lines - covered
+        if not lines:
+            raise UserError(
+                self.env._(
+                    "All the selected statement lines are already covered by a "
+                    "pending AI reconciliation request."
+                )
+            )
+        agent = self._resolve_agent(lines.journal_id, agent=agent)
         request = self.create(
             {
                 "company_id": company.id,
-                "agent_id": (agent or self._find_agent(company)).id,
+                "agent_id": agent.id,
                 "statement_line_ids": [Command.set(lines.ids)],
                 "user_id": self.env.user.id,
             }
@@ -172,10 +199,10 @@ class AccountReconcileAiRequest(models.Model):
 
     @api.model
     def _cron_dispatch(self):
-        """Scheduled trigger: one request per journal flagged for AI reconciliation."""
+        """Scheduled trigger: one request per journal with an AI agent."""
         requests = self.browse()
         journals = self.env["account.journal"].search(
-            [("ai_reconcile_enabled", "=", True), ("type", "=", "bank")]
+            [("ai_reconcile_agent_id", "!=", False), ("type", "=", "bank")]
         )
         for journal in journals:
             open_requests = self.search(
@@ -192,33 +219,36 @@ class AccountReconcileAiRequest(models.Model):
                     ("id", "not in", covered.ids),
                 ]
             )
-            if lines:
-                requests |= self.create_from_lines(lines)
+            if not lines:
+                continue
+            try:
+                with self.env.cr.savepoint():
+                    requests |= self.create_from_lines(
+                        lines, agent=journal.ai_reconcile_agent_id
+                    )
+            except UserError:
+                _logger.exception(
+                    "AI reconciliation request failed for journal %s", journal.code
+                )
         return requests
 
     def _get_channel(self):
+        """One private channel per request: no history shared between requests."""
         self.ensure_one()
         agent = self.agent_id
         Channel = self.env["discuss.channel"].sudo()
-        channel = Channel.search(
-            [("name", "=", CHANNEL_NAME), ("agent_id", "=", agent.id)], limit=1
+        channel = Channel.create(
+            {
+                "name": f"{CHANNEL_NAME} - {self.name}",
+                "channel_type": "group",
+                "agent_id": agent.id,
+                "agent_auto_respond": True,
+            }
         )
-        if not channel:
-            channel = Channel.create(
-                {
-                    "name": CHANNEL_NAME,
-                    "channel_type": "group",
-                    "agent_id": agent.id,
-                    "agent_auto_respond": True,
-                }
-            )
         if channel not in agent.channel_ids:
             agent.write({"channel_ids": [Command.link(channel.id)]})
         partner_ids = {agent.ai_user_id.partner_id.id, self.user_id.partner_id.id}
-        if not partner_ids <= set(channel.channel_partner_ids.ids):
-            channel.add_members(
-                partner_ids=list(partner_ids), post_joined_message=False
-            )
+        channel.add_members(partner_ids=list(partner_ids), post_joined_message=False)
         return channel
 
     def action_send(self):
@@ -226,7 +256,7 @@ class AccountReconcileAiRequest(models.Model):
         if self.prompt_message_id:
             raise UserError(self.env._("This request has already been sent."))
         if not self.agent_id:
-            self.agent_id = self._find_agent(self.company_id)
+            self.agent_id = self._resolve_agent(self.statement_line_ids.journal_id)
         channel = self._get_channel()
         message = channel.with_user(self.user_id).message_post(
             body=self._build_prompt(),
@@ -254,6 +284,15 @@ class AccountReconcileAiRequest(models.Model):
         )
         return True
 
+    # --- AI bridge -----------------------------------------------------------
+    def _ai_check_access(self):
+        self.ensure_one()
+        if self.env.user != self.user_id and self.env.uid != SUPERUSER_ID:
+            raise UserError(
+                self.env._("This AI reconciliation request belongs to another user.")
+            )
+        return self
+
     def action_open_channel(self):
         self.ensure_one()
         return {
@@ -277,6 +316,19 @@ class AccountReconcileAiRequest(models.Model):
             ],
         }
 
+    def action_open_rule_proposals(self):
+        self.ensure_one()
+        return {
+            "type": "ir.actions.act_window",
+            "name": self.env._("Reconciliation Rule Proposals"),
+            "res_model": "account.reconcile.rule.proposal",
+            "view_mode": "list,form",
+            "domain": [
+                ("company_id", "=", self.company_id.id),
+                ("agent_run_ref", "=", self.name),
+            ],
+        }
+
     # --- Prompt and worklist -------------------------------------------------
     def _build_prompt(self):
         self.ensure_one()
@@ -290,37 +342,58 @@ class AccountReconcileAiRequest(models.Model):
 Company: %(company)s - today: %(today)s - journals: %(journals)s.
 Unreconciled bank statement lines to review (%(count)s), ids: %(line_ids)s.
 
-Produce reconciliation proposals (account.reconcile.proposal) for these
-statement lines. Never validate accounting: only proposals for a human to
-review, and never accept one.
+Produce reconciliation proposals (account.reconcile.proposal) matching these
+statement lines to EXISTING open accounting entries. Never validate accounting
+and never accept a proposal: a human reviews them.
 
 Steps:
 1. Call odoo_tools to see your tools, then call `get_reconciliation_worklist`
    with {"request_id": %(request_id)s}. It returns each statement line, its
-   candidate accounting entries (move_line_id, account, partner, date, residual)
-   and the available expense accounts.
-2. For each statement line, decide:
-   - match an existing entry (prefer a manual payment entry waiting on the
-     suspense account: same amount, same partner, close date; otherwise a
-     relevant open customer invoice or vendor bill);
-   - adjustment: counterpart on an expense account, only when the label clearly
-     identifies an expense and no existing entry fits;
-   - or nothing (do not create a proposal).
+   candidate entries (move_line_id, account, partner, date, residual, source),
+   the existing reconciliation rules and the available expense accounts.
+2. For each statement line, only propose a MATCH on one existing entry:
+   - the entry must be open, in company currency, same amount or partial
+     amount with the same direction;
+   - prefer an entry whose residual equals the statement amount, on a clearing
+     or suspense account, with the same partner or a reference (invoice number)
+     found in the label;
+   - if several candidates are plausible and you cannot tell which one is
+     right, do not create a proposal (or add a warning); never guess;
+   - do NOT propose expense-account adjustments (they are refused: tax
+     computation is not handled by this assistant);
+   - if nothing fits, leave the line without a proposal.
 3. For each retained proposal call the tool `create_reconciliation_proposal`
    with:
-   {"payload": {"statement_line_id": <id>, "confidence": <0-1>,
-     "explanation": "...", "evidence": ["..."], "warnings": ["..."],
-     "agent_name": "hermes-bridge", "agent_run_ref": "%(name)s",
-     "context_hash": "<short hash>",
-     "lines": [{"move_line_id": <id>, "amount": <positive>}] or
-              [{"account_id": <id>, "amount": <positive>, "label": "..."}]}}
+   {"request_id": %(request_id)s,
+    "payload": {"statement_line_id": <id>, "confidence": <0-1>,
+      "explanation": "...", "evidence": ["..."], "warnings": ["..."],
+      "agent_name": "hermes-bridge", "context_hash": "<short hash>",
+      "lines": [{"move_line_id": <id>, "amount": <positive>}]}}
    Rules: positive amounts; the lines must total the absolute amount of the
-   statement line; never invent a move_line_id or account_id; at most one
-   proposal per statement line; never propose an entry of a bank statement
-   line. If the tool returns a validation error, fix the payload and retry once,
-   or skip that line.
-4. Answer with a short summary: proposals created (match / adjustment), lines
-   left without a proposal, warnings to check. Do not validate any proposal.
+   statement line; never invent a move_line_id; at most one proposal per
+   statement line; never propose an entry of a bank statement line. If the tool
+   returns a validation error, either fix the payload and retry once, or skip
+   that line.
+4. Rules: if the worklist shows a recurring pattern that will repeat later
+   (same vendor label or label keyword), and `existing_rules` does not already
+   cover it, propose a reconciliation rule with
+   `create_reconciliation_rule_proposal`:
+   {"request_id": %(request_id)s,
+    "payload": {"rule": {"name": "...", "rule_type": "writeoff_suggestion",
+      "match_nature": "amount_paid" | "amount_received" | "both",
+      "match_label": "contains", "match_label_param": "<short keyword>",
+      "match_journal_ids": [<journal id>], "line_ids": [{"account_id": <expense
+      account id from the worklist>, "amount_type": "percentage",
+      "amount_string": "100", "label": "..."}]},
+     "confidence": <0-1>, "explanation": "...", "evidence": ["..."],
+     "warnings": ["..."], "agent_name": "hermes-bridge",
+     "context_hash": "<short hash>"}}
+   Keep rules narrow (a specific keyword, one journal), never set
+   auto_reconcile, never duplicate an existing rule name, at most 5 rules, and
+   mention in warnings that taxes/analytics are not set by the rule proposal.
+5. Answer with a short summary: proposals created, rule proposals created,
+   lines left without a proposal, warnings to check. Do not validate any
+   proposal.
 """,
             name=self.name,
             company=self.company_id.name,
@@ -337,6 +410,7 @@ Steps:
             ("reconciled", "=", False),
             ("account_id.reconcile", "=", True),
             ("company_id", "=", self.company_id.id),
+            ("currency_id", "=", self.company_id.currency_id.id),
         ]
 
     def _extract_tokens(self, line):
@@ -362,7 +436,16 @@ Steps:
     def _line_candidates(self, line):
         AML = self.env["account.move.line"]
         base_domain = self._candidate_domain()
-        amount = round(abs(line.amount), 2)
+        currency = self.company_id.currency_id
+        amount = currency.round(abs(line.amount))
+        signed_amount = amount if line.amount > 0 else -amount
+        # Same direction only: an entry can only be reconciled with a statement
+        # line of the same sign.
+        sign_domain = (
+            [("amount_residual", ">", 0)]
+            if line.amount > 0
+            else [("amount_residual", "<", 0)]
+        )
         found = {}
 
         def add(records, source, limit):
@@ -380,7 +463,9 @@ Steps:
                     break
 
         exact = AML.search(
-            base_domain + [("amount_residual", "in", [amount, -amount])], limit=40
+            base_domain + sign_domain + [("amount_residual", "=", signed_amount)],
+            order="date desc, id desc",
+            limit=200,
         )
         same_partner = [
             record
@@ -400,7 +485,9 @@ Steps:
         )
         if line.partner_id:
             partner_lines = AML.search(
-                base_domain + [("partner_id", "=", line.partner_id.id)], limit=60
+                base_domain + sign_domain + [("partner_id", "=", line.partner_id.id)],
+                order="date desc, id desc",
+                limit=200,
             )
             add(
                 sorted(
@@ -416,6 +503,7 @@ Steps:
         for token in self._extract_tokens(line)[:4]:
             token_lines = AML.search(
                 base_domain
+                + sign_domain
                 + [
                     "|",
                     "|",
@@ -423,9 +511,16 @@ Steps:
                     ("name", "ilike", token),
                     ("move_id.ref", "ilike", token),
                 ],
-                limit=5,
+                limit=10,
             )
             add(token_lines, "reference", 4)
+            if len(token) >= 4 and not line.partner_id:
+                # Fuzzy partner resolution from the label.
+                label_lines = AML.search(
+                    base_domain + sign_domain + [("partner_id.name", "ilike", token)],
+                    limit=10,
+                )
+                add(label_lines, "label_partner", 4)
         return list(found.values())
 
     def _get_worklist(self):
@@ -436,6 +531,7 @@ Steps:
         )
         statement_lines = []
         for line in lines.sorted(key=lambda l: (l.journal_id.id, l.date, l.id)):
+            candidates = self._line_candidates(line)
             statement_lines.append(
                 {
                     "statement_line_id": line.id,
@@ -448,7 +544,15 @@ Steps:
                     "partner": line.partner_id.display_name
                     if line.partner_id
                     else (line.partner_name or None),
-                    "candidates": self._line_candidates(line),
+                    "candidates": candidates,
+                    "exact_candidate_count": len(
+                        [
+                            candidate
+                            for candidate in candidates
+                            if candidate["source"]
+                            in ("exact_amount_same_partner", "exact_amount")
+                        ]
+                    ),
                 }
             )
         expense_accounts = self.env["account.account"].search(
@@ -458,6 +562,9 @@ Steps:
                 ("company_ids", "in", self.company_id.id),
             ],
             order="code",
+        )
+        reconcile_models = self.env["account.reconcile.model"].search(
+            [("company_id", "in", (self.company_id.id, False))]
         )
         return {
             "request": {
@@ -478,5 +585,13 @@ Steps:
                     "name": account.name,
                 }
                 for account in expense_accounts
+            ],
+            "existing_rules": [
+                {
+                    "name": model.name,
+                    "rule_type": model.rule_type,
+                    "active": model.active,
+                }
+                for model in reconcile_models
             ],
         }

@@ -26,4 +26,17 @@
         <field name="kind">generic</field>
         <field name="readonly" eval="False" />
     </record>
+    <record id="ai_tool_reconciliation_create_rule_proposal" model="ai.tool">
+        <field name="name">create_reconciliation_rule_proposal</field>
+        <field
+            name="description"
+        >Create a reconciliation rule proposal (account.reconcile.rule.proposal) for a recurring pattern. The rule is validated against the account.reconcile.model schema and stays a proposal until a human accepts it.</field>
+        <field
+            name="model_id"
+            ref="account_reconcile_ai.model_account_reconcile_rule_proposal"
+        />
+        <field name="function_name">_ai_reconciliation_create_rule_proposal</field>
+        <field name="kind">generic</field>
+        <field name="readonly" eval="False" />
+    </record>
 </odoo>

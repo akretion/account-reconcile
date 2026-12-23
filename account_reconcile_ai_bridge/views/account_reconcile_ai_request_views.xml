@@ -17,6 +17,7 @@
                 <field name="agent_id" />
                 <field name="state" />
                 <field name="proposal_count" />
+                <field name="rule_proposal_count" />
                 <field name="create_date" />
             </list>
         </field>
@@ -49,6 +50,13 @@
                         class="btn-secondary"
                         invisible="not proposal_count"
                     />
+                    <button
+                        name="action_open_rule_proposals"
+                        type="object"
+                        string="Rule Proposals"
+                        class="btn-secondary"
+                        invisible="not rule_proposal_count"
+                    />
                     <field
                         name="state"
                         widget="statusbar"
@@ -68,6 +76,7 @@
                             <field name="agent_id" />
                             <field name="line_count" />
                             <field name="proposal_count" />
+                            <field name="rule_proposal_count" />
                         </group>
                         <group>
                             <field name="journal_ids" />

@@ -17,13 +17,14 @@
     ],
     "data": [
         "security/ir.model.access.csv",
+        "security/ir_rule.xml",
         "data/ir_sequence.xml",
         "data/ai_tool_data.xml",
         "data/ir_cron.xml",
         "data/server_action.xml",
         "views/account_reconcile_ai_request_views.xml",
+        "views/account_journal_views.xml",
     ],
-    "post_init_hook": "post_init_hook",
     "installable": True,
     "application": False,
 }
