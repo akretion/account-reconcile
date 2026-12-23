@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <record id="account_reconcile_ai_request_view_list" model="ir.ui.view">
+        <field name="name">account.reconcile.ai.request.list</field>
+        <field name="model">account.reconcile.ai.request</field>
+        <field name="arch" type="xml">
+            <list
+                string="AI Reconciliation Requests"
+                decoration-success="state == 'done'"
+                decoration-info="state in ('sent', 'processing')"
+                decoration-danger="state == 'error'"
+            >
+                <field name="name" />
+                <field name="company_id" groups="base.group_multi_company" />
+                <field name="line_count" />
+                <field name="user_id" />
+                <field name="agent_id" />
+                <field name="state" />
+                <field name="proposal_count" />
+                <field name="create_date" />
+            </list>
+        </field>
+    </record>
+
+    <record id="account_reconcile_ai_request_view_form" model="ir.ui.view">
+        <field name="name">account.reconcile.ai.request.form</field>
+        <field name="model">account.reconcile.ai.request</field>
+        <field name="arch" type="xml">
+            <form string="AI Reconciliation Request">
+                <header>
+                    <button
+                        name="action_send"
+                        type="object"
+                        string="Send to AI agent"
+                        class="btn-primary"
+                        invisible="state != 'draft'"
+                    />
+                    <button
+                        name="action_open_channel"
+                        type="object"
+                        string="Open Conversation"
+                        class="btn-secondary"
+                        invisible="not channel_id"
+                    />
+                    <button
+                        name="action_open_proposals"
+                        type="object"
+                        string="Proposals"
+                        class="btn-secondary"
+                        invisible="not proposal_count"
+                    />
+                    <field
+                        name="state"
+                        widget="statusbar"
+                        statusbar_visible="draft,sent,done"
+                    />
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" />
+                        </h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="company_id" />
+                            <field name="user_id" />
+                            <field name="agent_id" />
+                            <field name="line_count" />
+                            <field name="proposal_count" />
+                        </group>
+                        <group>
+                            <field name="journal_ids" />
+                            <field name="channel_id" readonly="1" />
+                            <field name="queue_id" readonly="1" />
+                        </group>
+                    </group>
+                    <group
+                        string="AI Conversation"
+                        invisible="not (prompt_message_id or response_message_id)"
+                    >
+                        <field
+                            name="prompt_message_id"
+                            readonly="1"
+                            nolabel="1"
+                            colspan="2"
+                        />
+                        <field
+                            name="response_message_id"
+                            readonly="1"
+                            nolabel="1"
+                            colspan="2"
+                        />
+                    </group>
+                    <group string="Statement Lines">
+                        <field
+                            name="statement_line_ids"
+                            readonly="1"
+                            nolabel="1"
+                            colspan="2"
+                        >
+                            <list>
+                                <field name="date" />
+                                <field name="journal_id" />
+                                <field name="payment_ref" />
+                                <field name="amount" sum="Total" />
+                                <field name="is_reconciled" />
+                            </list>
+                        </field>
+                    </group>
+                    <group string="Error" invisible="not error_message">
+                        <field
+                            name="error_message"
+                            readonly="1"
+                            nolabel="1"
+                            colspan="2"
+                        />
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="account_reconcile_ai_request_view_search" model="ir.ui.view">
+        <field name="name">account.reconcile.ai.request.search</field>
+        <field name="model">account.reconcile.ai.request</field>
+        <field name="arch" type="xml">
+            <search string="AI Reconciliation Requests">
+                <field name="name" />
+                <field name="agent_id" />
+                <filter
+                    name="ongoing"
+                    string="Ongoing"
+                    domain="[('state', 'in', ('sent', 'processing'))]"
+                />
+                <filter name="done" string="Done" domain="[('state', '=', 'done')]" />
+                <group>
+                    <filter
+                        name="group_state"
+                        string="State"
+                        context="{'group_by': 'state'}"
+                    />
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="account_reconcile_ai_request_action" model="ir.actions.act_window">
+        <field name="name">AI Reconciliation Requests</field>
+        <field name="res_model">account.reconcile.ai.request</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="account_reconcile_ai_request_view_search" />
+    </record>
+
+    <menuitem
+        id="account_reconcile_ai_request_menu"
+        name="AI Reconciliation Requests"
+        parent="account.menu_finance_entries"
+        action="account_reconcile_ai_request_action"
+        sequence="147"
+    />
+</odoo>
