@@ -344,6 +344,9 @@ Produce reconciliation proposals (account.reconcile.proposal) matching these
 statement lines to EXISTING open accounting entries. Never validate accounting
 and never accept a proposal: a human reviews them.
 
+IMPORTANTE: responda sempre em português do Brasil (pt_BR) — explanation,
+evidence, warnings, o resumo final e qualquer texto visível ao usuário.
+
 Steps:
 1. Call odoo_tools to see your tools, then call `get_reconciliation_worklist`
    with {"request_id": %(request_id)s}. It returns each statement line, its
