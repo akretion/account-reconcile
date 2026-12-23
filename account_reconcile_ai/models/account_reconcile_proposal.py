@@ -332,6 +332,22 @@ class AccountReconcileProposal(models.Model):
                 continue
             total += amount
             if counterpart:
+                if counterpart.move_id == statement_line.move_id:
+                    errors.append(
+                        env._(
+                            "Line %s: the entry belongs to the statement line itself.",
+                            index,
+                        )
+                    )
+                if counterpart.statement_line_id:
+                    errors.append(
+                        env._(
+                            "Line %s: the entry belongs to a bank statement "
+                            "line; matching two statement lines is not "
+                            "supported yet.",
+                            index,
+                        )
+                    )
                 if counterpart.company_id != company:
                     errors.append(
                         env._("Line %s: the entry belongs to another company.", index)

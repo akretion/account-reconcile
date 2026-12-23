@@ -202,3 +202,19 @@ class TestAccountReconcileProposal(AccountTestInvoicingCommon):
         proposal.action_accept()
         self.assertEqual(proposal.state, "stale")
         self.assertEqual(statement_line.proposal_count, 1)
+
+    def test_cannot_match_statement_line_entries(self):
+        statement_line = self._create_statement_line(1250.0)
+        suspense_line = statement_line.move_id.line_ids.filtered(
+            lambda line: line.account_id
+            == statement_line.journal_id.suspense_account_id
+        )
+        statement_line.journal_id.suspense_account_id.reconcile = True
+        with self.assertRaises(ValidationError) as error:
+            self.proposal_model.create_from_payload(
+                {
+                    "statement_line_id": statement_line.id,
+                    "lines": [{"move_line_id": suspense_line.id, "amount": 1250.0}],
+                }
+            )
+        self.assertIn("belongs to the statement line itself", str(error.exception))
