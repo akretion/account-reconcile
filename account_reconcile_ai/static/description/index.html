@@ -401,6 +401,12 @@ the proposals, or <em>AI Reconciliation Rule Proposals</em> for the rules.
 Accepting a proposal reconciles the bank statement line through the OCA
 reconciliation widget engine; accepting a rule creates the
 <tt class="docutils literal">account.reconcile.model</tt>.</p>
+<p>In list view, select several proposals (or all of them) and use the
+<em>Action</em> menu: <em>Accept &amp; Reconcile</em> applies them in bulk, <em>Reject</em>
+rejects them. Each proposal is applied in its own savepoint: a proposal
+that became stale (bank statement line reconciled meanwhile) is marked
+stale, a proposal that fails validation is reported in the notification
+and left in <em>Proposed</em>, and the other proposals are still applied.</p>
 </div>
 <div class="section" id="bug-tracker">
 <h2><a class="toc-backref" href="#toc-entry-2">Bug Tracker</a></h2>

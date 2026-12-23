@@ -474,6 +474,30 @@ class AccountReconcileProposal(models.Model):
         }
 
     def action_accept(self):
+        """Accept the selected proposals (form button or list action)."""
+        if len(self) == 1:
+            return self._accept_one()
+        applied = self.browse()
+        stale = self.browse()
+        failed = []
+        for proposal in self:
+            if proposal.state != "proposed":
+                failed.append((proposal, self.env._("state is %s", proposal.state)))
+                continue
+            if proposal.statement_line_id.is_reconciled:
+                proposal._mark_stale()
+                stale |= proposal
+                continue
+            try:
+                with self.env.cr.savepoint():
+                    proposal._accept_one()
+            except (UserError, ValidationError) as error:
+                failed.append((proposal, str(error)))
+            else:
+                applied |= proposal
+        return self._notify_bulk_result(applied, stale, failed)
+
+    def _accept_one(self):
         self.ensure_one()
         if self.state != "proposed":
             raise UserError(
@@ -484,15 +508,7 @@ class AccountReconcileProposal(models.Model):
                 )
             )
         if self.statement_line_id.is_reconciled:
-            self.write(
-                {
-                    "state": "stale",
-                    "decision_date": fields.Datetime.now(),
-                    "decision_note": self.env._(
-                        "The bank statement line was reconciled in the meantime."
-                    ),
-                }
-            )
+            self._mark_stale()
             return self._notify(
                 self.env._(
                     "The bank statement line is already reconciled; "
@@ -517,16 +533,60 @@ class AccountReconcileProposal(models.Model):
         )
         return True
 
-    def action_reject(self):
-        self.ensure_one()
-        if self.state != "proposed":
-            raise UserError(
-                self.env._(
-                    "Only a proposed reconciliation can be rejected "
-                    "(current state: %s).",
-                    self.state,
-                )
+    def _mark_stale(self):
+        self.write(
+            {
+                "state": "stale",
+                "decision_date": fields.Datetime.now(),
+                "decision_note": self.env._(
+                    "The bank statement line was reconciled in the meantime."
+                ),
+            }
+        )
+
+    def _notify_bulk_result(self, applied, stale, failed):
+        message = self.env._(
+            "%(applied)s proposal(s) reconciled, %(stale)s stale, %(failed)s failed.",
+            applied=len(applied),
+            stale=len(stale),
+            failed=len(failed),
+        )
+        if failed:
+            details = "; ".join(
+                f"{proposal.name}: {error.splitlines()[0][:120]}"
+                for proposal, error in failed[:3]
             )
+            message = f"{message} {details}"
+        return self._notify(message, "warning" if failed or stale else "success")
+
+    def action_reject(self):
+        """Reject the selected proposals (form button or list action)."""
+        if len(self) == 1:
+            self.ensure_one()
+            if self.state != "proposed":
+                raise UserError(
+                    self.env._(
+                        "Only a proposed reconciliation can be rejected "
+                        "(current state: %s).",
+                        self.state,
+                    )
+                )
+            self._mark_rejected()
+            return True
+        rejected = self.filtered(lambda proposal: proposal.state == "proposed")
+        if rejected:
+            rejected._mark_rejected()
+        skipped = len(self) - len(rejected)
+        return self._notify(
+            self.env._(
+                "%(rejected)s proposal(s) rejected, %(skipped)s skipped.",
+                rejected=len(rejected),
+                skipped=skipped,
+            ),
+            "success" if not skipped else "warning",
+        )
+
+    def _mark_rejected(self):
         self.write(
             {
                 "state": "rejected",
@@ -534,7 +594,6 @@ class AccountReconcileProposal(models.Model):
                 "decision_date": fields.Datetime.now(),
             }
         )
-        return True
 
     # --- Execution (delegated to account_reconcile_oca) ----------------------
     def _prepare_reconcile_data(self):

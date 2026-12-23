@@ -37,7 +37,7 @@ class TestAccountReconcileProposal(AccountTestInvoicingCommon):
         )
         return invoice, invoice.line_ids.filtered(
             lambda line: line.account_id.account_type == "asset_receivable"
-        )
+        )[:1]
 
     def test_match_invoice_and_accept(self):
         invoice, receivable = self._create_invoice(1250.0)
@@ -206,8 +206,9 @@ class TestAccountReconcileProposal(AccountTestInvoicingCommon):
     def test_cannot_match_statement_line_entries(self):
         statement_line = self._create_statement_line(1250.0)
         suspense_line = statement_line.move_id.line_ids.filtered(
-            lambda line: line.account_id
-            == statement_line.journal_id.suspense_account_id
+            lambda line: (
+                line.account_id == statement_line.journal_id.suspense_account_id
+            )
         )
         statement_line.journal_id.suspense_account_id.reconcile = True
         with self.assertRaises(ValidationError) as error:
@@ -218,3 +219,82 @@ class TestAccountReconcileProposal(AccountTestInvoicingCommon):
                 }
             )
         self.assertIn("belongs to the statement line itself", str(error.exception))
+
+    def test_bulk_accept_via_server_action(self):
+        _inv1, recv1 = self._create_invoice(100.0, partner=self.partner_a)
+        _inv2, recv2 = self._create_invoice(200.0, partner=self.partner_a)
+        sl1 = self._create_statement_line(100.0, partner=self.partner_a)
+        sl2 = self._create_statement_line(200.0, partner=self.partner_a)
+        p1 = self.proposal_model.create_from_payload(
+            {
+                "statement_line_id": sl1.id,
+                "lines": [{"move_line_id": recv1.id, "amount": 100.0}],
+            }
+        )
+        p2 = self.proposal_model.create_from_payload(
+            {
+                "statement_line_id": sl2.id,
+                "lines": [{"move_line_id": recv2.id, "amount": 200.0}],
+            }
+        )
+        action = self.env.ref("account_reconcile_ai.action_server_proposal_accept")
+        result = action.with_context(
+            active_model="account.reconcile.proposal",
+            active_ids=[p1.id, p2.id],
+        ).run()
+        self.assertEqual(result["tag"], "display_notification")
+        self.assertEqual(p1.state, "applied")
+        self.assertEqual(p2.state, "applied")
+        self.assertTrue(sl1.is_reconciled)
+        self.assertTrue(sl2.is_reconciled)
+        self.assertIn("2 proposal(s) reconciled", result["params"]["message"])
+
+    def test_bulk_accept_keeps_applied_ones_on_failure(self):
+        _inv1, recv1 = self._create_invoice(100.0, partner=self.partner_a)
+        _inv2, recv2 = self._create_invoice(200.0, partner=self.partner_a)
+        sl1 = self._create_statement_line(100.0, partner=self.partner_a)
+        sl2 = self._create_statement_line(200.0, partner=self.partner_a)
+        p1 = self.proposal_model.create_from_payload(
+            {
+                "statement_line_id": sl1.id,
+                "lines": [{"move_line_id": recv1.id, "amount": 100.0}],
+            }
+        )
+        p2 = self.proposal_model.create_from_payload(
+            {
+                "statement_line_id": sl2.id,
+                "lines": [{"move_line_id": recv2.id, "amount": 200.0}],
+            }
+        )
+        p1.action_accept()
+        result = (p1 | p2).action_accept()
+        self.assertEqual(p1.state, "applied")
+        self.assertEqual(p2.state, "applied")
+        self.assertTrue(sl2.is_reconciled)
+        self.assertIn(
+            "1 proposal(s) reconciled, 0 stale, 1 failed", result["params"]["message"]
+        )
+
+    def test_bulk_reject(self):
+        _inv1, recv1 = self._create_invoice(100.0, partner=self.partner_a)
+        _inv2, recv2 = self._create_invoice(200.0, partner=self.partner_a)
+        sl1 = self._create_statement_line(100.0, partner=self.partner_a)
+        sl2 = self._create_statement_line(200.0, partner=self.partner_a)
+        p1 = self.proposal_model.create_from_payload(
+            {
+                "statement_line_id": sl1.id,
+                "lines": [{"move_line_id": recv1.id, "amount": 100.0}],
+            }
+        )
+        p2 = self.proposal_model.create_from_payload(
+            {
+                "statement_line_id": sl2.id,
+                "lines": [{"move_line_id": recv2.id, "amount": 200.0}],
+            }
+        )
+        result = (p1 | p2).action_reject()
+        self.assertEqual(p1.state, "rejected")
+        self.assertEqual(p2.state, "rejected")
+        self.assertFalse(sl1.is_reconciled)
+        self.assertFalse(sl2.is_reconciled)
+        self.assertIn("2 proposal(s) rejected", result["params"]["message"])
