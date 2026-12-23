@@ -440,6 +440,9 @@ Steps:
         currency = self.company_id.currency_id
         amount = currency.round(abs(line.amount))
         signed_amount = amount if line.amount > 0 else -amount
+        # amount_residual is a numeric in SQL: a float-rounded value such as
+        # 61.690000000000005 must not miss the exact residual 61.69.
+        tolerance = currency.rounding / 2.0
         # Same direction only: an entry can only be reconciled with a statement
         # line of the same sign.
         sign_domain = (
@@ -464,7 +467,12 @@ Steps:
                     break
 
         exact = AML.search(
-            base_domain + sign_domain + [("amount_residual", "=", signed_amount)],
+            base_domain
+            + sign_domain
+            + [
+                ("amount_residual", ">=", signed_amount - tolerance),
+                ("amount_residual", "<=", signed_amount + tolerance),
+            ],
             order="date desc, id desc",
             limit=200,
         )
