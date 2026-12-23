@@ -1,0 +1,7 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_account_reconcile_proposal_user,account.reconcile.proposal user,model_account_reconcile_proposal,account.group_account_user,1,1,1,1
+access_account_reconcile_proposal_readonly,account.reconcile.proposal readonly,model_account_reconcile_proposal,account.group_account_readonly,1,0,0,0
+access_account_reconcile_proposal_line_user,account.reconcile.proposal.line user,model_account_reconcile_proposal_line,account.group_account_user,1,1,1,1
+access_account_reconcile_proposal_line_readonly,account.reconcile.proposal.line readonly,model_account_reconcile_proposal_line,account.group_account_readonly,1,0,0,0
+access_account_reconcile_rule_proposal_user,account.reconcile.rule.proposal user,model_account_reconcile_rule_proposal,account.group_account_user,1,1,1,1
+access_account_reconcile_rule_proposal_readonly,account.reconcile.rule.proposal readonly,model_account_reconcile_rule_proposal,account.group_account_readonly,1,0,0,0

@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <record id="account_reconcile_proposal_view_list" model="ir.ui.view">
+        <field name="name">account.reconcile.proposal.list</field>
+        <field name="model">account.reconcile.proposal</field>
+        <field name="arch" type="xml">
+            <list
+                string="Reconciliation Proposals"
+                decoration-success="state == 'applied'"
+                decoration-warning="state == 'stale'"
+                decoration-muted="state in ('rejected', 'superseded')"
+            >
+                <field name="date" />
+                <field name="statement_line_id" />
+                <field name="partner_id" />
+                <field name="amount" sum="Total" />
+                <field name="proposal_type" />
+                <field name="confidence" />
+                <field name="state" />
+                <field name="agent_name" optional="hide" />
+            </list>
+        </field>
+    </record>
+
+    <record id="account_reconcile_proposal_view_form" model="ir.ui.view">
+        <field name="name">account.reconcile.proposal.form</field>
+        <field name="model">account.reconcile.proposal</field>
+        <field name="arch" type="xml">
+            <form string="Reconciliation Proposal">
+                <header>
+                    <button
+                        name="action_accept"
+                        type="object"
+                        string="Accept &amp; Reconcile"
+                        class="btn-primary"
+                        invisible="state != 'proposed'"
+                    />
+                    <button
+                        name="action_reject"
+                        type="object"
+                        string="Reject"
+                        invisible="state != 'proposed'"
+                    />
+                    <field
+                        name="state"
+                        widget="statusbar"
+                        statusbar_visible="proposed,applied"
+                    />
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" />
+                        </h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="statement_line_id" readonly="1" />
+                            <field name="date" />
+                            <field name="journal_id" />
+                            <field name="amount" />
+                            <field name="partner_id" />
+                            <field name="proposal_type" />
+                        </group>
+                        <group>
+                            <field name="confidence" />
+                            <field name="agent_name" />
+                            <field name="agent_model" />
+                            <field name="agent_run_ref" />
+                            <field name="decision_user_id" />
+                            <field name="decision_date" />
+                        </group>
+                    </group>
+                    <group string="Why this proposal">
+                        <field
+                            name="explanation"
+                            nolabel="1"
+                            placeholder="Agent explanation"
+                        />
+                        <field
+                            name="evidence"
+                            string="Evidence"
+                            nolabel="0"
+                            placeholder="exact_amount, partner_match"
+                        />
+                        <field name="warnings" />
+                    </group>
+                    <notebook>
+                        <page name="lines" string="Proposed Lines">
+                            <field name="line_ids" readonly="1">
+                                <list>
+                                    <field name="sequence" widget="handle" />
+                                    <field name="counterpart_line_id" />
+                                    <field name="account_id" />
+                                    <field name="partner_id" />
+                                    <field name="label" />
+                                    <field name="amount" sum="Total" />
+                                </list>
+                            </field>
+                        </page>
+                        <page name="decision" string="Decision">
+                            <field
+                                name="decision_note"
+                                readonly="state != 'proposed'"
+                                placeholder="Feedback for the next proposals"
+                            />
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter />
+            </form>
+        </field>
+    </record>
+
+    <record id="account_reconcile_proposal_view_search" model="ir.ui.view">
+        <field name="name">account.reconcile.proposal.search</field>
+        <field name="model">account.reconcile.proposal</field>
+        <field name="arch" type="xml">
+            <search string="Reconciliation Proposals">
+                <field name="statement_line_id" />
+                <field name="partner_id" />
+                <field name="agent_name" />
+                <filter
+                    name="proposed"
+                    string="To review"
+                    domain="[('state', '=', 'proposed')]"
+                />
+                <filter
+                    name="applied"
+                    string="Applied"
+                    domain="[('state', '=', 'applied')]"
+                />
+                <filter
+                    name="rejected"
+                    string="Rejected"
+                    domain="[('state', '=', 'rejected')]"
+                />
+                <filter
+                    name="stale"
+                    string="Stale"
+                    domain="[('state', '=', 'stale')]"
+                />
+                <separator />
+                <filter
+                    name="type_match"
+                    string="Matches"
+                    domain="[('proposal_type', '=', 'match')]"
+                />
+                <filter
+                    name="type_adjustment"
+                    string="Adjustments"
+                    domain="[('proposal_type', '=', 'adjustment')]"
+                />
+                <group>
+                    <filter
+                        name="group_state"
+                        string="State"
+                        context="{'group_by': 'state'}"
+                    />
+                    <filter
+                        name="group_journal"
+                        string="Journal"
+                        context="{'group_by': 'journal_id'}"
+                    />
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="account_reconcile_proposal_action" model="ir.actions.act_window">
+        <field name="name">AI Reconciliation Proposals</field>
+        <field name="res_model">account.reconcile.proposal</field>
+        <field name="view_mode">list,form</field>
+        <field name="context">{'search_default_proposed': 1}</field>
+        <field name="search_view_id" ref="account_reconcile_proposal_view_search" />
+    </record>
+
+    <menuitem
+        id="account_reconcile_proposal_menu"
+        name="AI Reconciliation Proposals"
+        parent="account.menu_finance_entries"
+        action="account_reconcile_proposal_action"
+        sequence="145"
+    />
+</odoo>
