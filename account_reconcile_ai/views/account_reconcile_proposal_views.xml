@@ -75,15 +75,17 @@
                         <field
                             name="explanation"
                             nolabel="1"
+                            colspan="2"
                             placeholder="Agent explanation"
                         />
                         <field
                             name="evidence"
                             string="Evidence"
                             nolabel="0"
+                            colspan="2"
                             placeholder="exact_amount, partner_match"
                         />
-                        <field name="warnings" />
+                        <field name="warnings" colspan="2" />
                     </group>
                     <notebook>
                         <page name="lines" string="Proposed Lines">
