@@ -78,14 +78,19 @@
                             colspan="2"
                             placeholder="Agent explanation"
                         />
+                        <div class="text-muted fw-bold mt-1" colspan="2">
+                            Evidence
+                        </div>
                         <field
                             name="evidence"
-                            string="Evidence"
-                            nolabel="0"
+                            nolabel="1"
                             colspan="2"
                             placeholder="exact_amount, partner_match"
                         />
-                        <field name="warnings" colspan="2" />
+                        <div class="text-muted fw-bold mt-1" colspan="2">
+                            Warnings
+                        </div>
+                        <field name="warnings" nolabel="1" colspan="2" />
                     </group>
                     <notebook>
                         <page name="lines" string="Proposed Lines">
